@@ -2,15 +2,16 @@
 
 ## 1. 스킬 넣기
 
-이 폴더를 에이전트의 스킬 자리에 둔다.
+이 PC 에서 그 에이전트가 **이미 쓰는 사용자 스킬 폴더**에 `editnado` 폴더 하나로 둔다. 그 밖의 폴더(작업 폴더·공용 폴더·도구 폴더 등)는 만들지 않는다 — 도구는 `setup` 이 `%LOCALAPPDATA%\editnado\tools` 에 알아서 둔다.
 
-| 에이전트 | 자리 |
-|---|---|
-| Google Antigravity | 작업공간 `.agents/skills/editnado/` (전역 `~/.gemini/config/skills/editnado/`) |
-| OpenAI Codex | 작업공간 `.agents/skills/editnado/` (조사 자료 — 미확인) |
-| Claude Code | 작업공간 `.claude/skills/editnado/` 또는 `~/.claude/skills/editnado/` |
+| 에이전트 | 기본 자리 (모든 프로젝트) | 한 프로젝트에만 (사용자가 그렇게 말할 때만) |
+|---|---|---|
+| Claude Code | `%USERPROFILE%\.claude\skills\editnado\` | 그 프로젝트의 `.claude\skills\editnado\` |
+| Google Antigravity | `%USERPROFILE%\.gemini\config\skills\editnado\` | 그 작업공간의 `.agents\skills\editnado\` |
+| OpenAI Codex | `%USERPROFILE%\.codex\skills\editnado\` (조사 자료 — 미확인) | 그 작업공간의 `.agents\skills\editnado\` |
 
-두 곳에서 다 쓰려면 복사하지 말고 연결한다: `mklink /J .claude\skills\editnado .agents\skills\editnado` (관리자 권한 불필요).
+- 다른 스킬이 이미 들어 있는 폴더가 있으면 그 폴더에 둔다. `skills` 폴더가 없으면 위 기본 자리의 `skills` 하나만 만든다
+- 두 에이전트에서 다 쓰려면 복사하지 말고 연결한다 (관리자 권한 불필요): `mklink /J "%USERPROFILE%\.gemini\config\skills\editnado" "%USERPROFILE%\.claude\skills\editnado"`
 
 ## 2. 도구 깔기
 
@@ -20,7 +21,7 @@ vc.cmd setup           :: 받을 것과 크기 (아무것도 받지 않음) → 
 vc.cmd setup -Yes      :: 설치
 ```
 
-- 설치 자리: 환경변수 `VC_TOOLS_DIR` → 작업공간의 `2.Common\tools` (있을 때) → `%LOCALAPPDATA%\editnado\tools`
+- 설치 자리: `%LOCALAPPDATA%\editnado\tools` (기본). 다른 곳에 두고 싶을 때만 환경변수 `VC_TOOLS_DIR` 또는 `profiles\local\tools_dir.txt` 첫 줄에 그 폴더 (깃에 안 올라감)
 - 받는 것 (기본, 약 870MB): FilmCraft·EffectCraft (github.com/storytold, SHA256 + 서명 「Learning Machines Inc」 확인) · ffmpeg (gyan.dev, SHA256) · whisper.cpp (GitHub, SHA256) · 받아쓰기 모델 large-v3-turbo 547MB (Hugging Face, SHA256)
 - 아주 낮은 사양이면 `-Quality normal` = small 181MB — 한국어를 자주 틀린다 (실측: 「해 뜨는」→「헤드는」), AI 가 받아쓴 글을 고쳐야 한다
 - 사진 보정을 쓰려면 `-Photo` (LightCraft 118MB + PhotoCraft 137MB)

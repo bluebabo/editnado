@@ -354,14 +354,69 @@ function Get-AlignedSeconds {
     return ,$seconds
 }
 
+function New-CloneVoices {
+    # 내 목소리 복제: 기준 녹음(narration.ref)과 그 글로 줄마다 wav. 녹음·글·줄이 같으면 다시 만들지 않는다 (CPU 에서 말 1초에 약 4초)
+    param($Plan, $Profile, [string]$Work)
+    $voice = Get-VoiceClone
+    if (-not $voice) { Write-Host '내 목소리 복제 도구가 없어요 — vc.cmd setup -Voice 로 설치하세요'; exit 1 }
+    $ref = [string]$Plan.narration.ref
+    if (-not $ref -or -not (Test-Path -LiteralPath $ref)) { Write-Host 'narration.ref 에 내 목소리 녹음(10~30초) 경로를 적어 주세요'; exit 1 }
+    $ref = (Resolve-Path -LiteralPath $ref).Path
+    $dir = Join-Path $Work 'voice'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $refText = [string]$Plan.narration.ref_text
+    $cut = $null
+    if (-not $refText) {
+        $null = Invoke-Transcribe $ref $dir $Profile
+        $raw = [IO.File]::ReadAllText((Join-Path $dir ([IO.Path]::GetFileNameWithoutExtension($ref) + '_raw.srt')), [Text.Encoding]::UTF8)
+        $spans = @([regex]::Matches($raw, '(\d\d):(\d\d):(\d\d),(\d\d\d) --> (\d\d):(\d\d):(\d\d),(\d\d\d)\r?\n([^\r\n]+(?:\r?\n[^\r\n]+)*)') | ForEach-Object {
+            $g = $_.Groups
+            [pscustomobject]@{
+                start = [int]$g[1].Value * 3600 + [int]$g[2].Value * 60 + [int]$g[3].Value + [int]$g[4].Value / 1000.0
+                end = [int]$g[5].Value * 3600 + [int]$g[6].Value * 60 + [int]$g[7].Value + [int]$g[8].Value / 1000.0
+                text = ($g[9].Value -replace '\s*\r?\n\s*', ' ').Trim()
+            }
+        })
+        # 기준은 20초 안팎이면 충분하다 — 긴 녹음은 받아쓰기 조각 경계(말 사이)에서 자르고 그 조각 글만 쓴다
+        $keep = @($spans | Where-Object { $_.end -le 20 })
+        if (-not $keep.Count) { $keep = @($spans | Select-Object -First 1) }
+        if ($keep.Count -lt $spans.Count) { $cut = [math]::Min($keep[-1].end + 0.3, ($keep[-1].end + $spans[$keep.Count].start) / 2) }
+        $refText = (@($keep | ForEach-Object text) -join ' ')
+        $script:Warnings.Add("narration.ref_text 가 없어 받아쓴 글을 썼어요 — 틀린 곳을 고쳐 계획서에 넣으세요: $refText")
+    }
+    $refWav = Join-Path $dir 'ref.wav'
+    $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y', '-i', $ref)
+    if ($null -ne $cut) { $ffArgs += @('-t', $cut.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture)) }
+    $null = Invoke-Craft (Get-ToolPath 'ffmpeg') ($ffArgs + @('-ac', '1', '-ar', '24000', $refWav))
+    $sha = [Security.Cryptography.SHA1]::Create()
+    $stamp = (Get-Item -LiteralPath $ref).LastWriteTimeUtc.Ticks
+    $jobLines = @(foreach ($line in $Plan.narration.lines) {
+        $key = "1|$($script:VoiceModelRev)|$ref|$stamp|$cut|$refText|$([string]$line.text)"
+        $hash = -join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($key))[0..7] | ForEach-Object { $_.ToString('x2') })
+        @{ text = [string]$line.text; out = (Join-Path $dir "line_$hash.wav") }
+    })
+    $job = Join-Path $dir 'job.json'
+    [IO.File]::WriteAllText($job, (ConvertTo-Json -InputObject @{ model_dir = $voice.Model; ref = $refWav; ref_text = $refText; lines = $jobLines } -Depth 5), $script:Utf8NoBom)
+    $env:HF_HOME = Join-Path $voice.Dir 'hf'
+    $parsed = Invoke-Craft $voice.Python @((Join-Path $PSScriptRoot 'voice_clone.py'), $job)
+    $result = @($parsed | Where-Object { $_.outs }) | Select-Object -Last 1
+    if (-not $result) { Write-Host "내 목소리 만들기에 실패했어요 — 직접 돌려 보면 까닭이 보여요: `"$($voice.Python)`" `"$(Join-Path $PSScriptRoot 'voice_clone.py')`" `"$job`""; exit 1 }
+    foreach ($w in @($result.warnings)) { $script:Warnings.Add([string]$w) }
+    return @($jobLines | ForEach-Object { $_.out })
+}
+
 function New-TtsAudio {
-    # 1판 기능 복원 (2판에서 빠졌던 것). Offset = 인트로 길이 — 첫 줄 기본 시작이 인트로 뒤로
+    # 1판 기능 복원 (2판에서 빠졌던 것). Offset = 인트로 길이 — 첫 줄 기본 시작이 인트로 뒤로. mode clone = 내 목소리 복제
     param($Plan, $Profile, [string]$Work, [string]$Exe, [double]$Offset)
-    Add-Type -AssemblyName System.Speech
-    $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
-    $koVoice = @($synth.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -eq 'ko-KR' })
-    if (-not $koVoice.Count) { Write-Host '한국어 기계 음성이 없어요 — Windows 설정 → 시간 및 언어 → 음성에서 한국어를 추가하세요'; exit 1 }
-    $synth.SelectVoice($koVoice[0].VoiceInfo.Name)
+    $cloned = $null
+    if ($Plan.narration.mode -eq 'clone') { $cloned = @(New-CloneVoices $Plan $Profile $Work) }
+    else {
+        Add-Type -AssemblyName System.Speech
+        $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+        $koVoice = @($synth.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -eq 'ko-KR' })
+        if (-not $koVoice.Count) { Write-Host '한국어 기계 음성이 없어요 — Windows 설정 → 시간 및 언어 → 음성에서 한국어를 추가하세요'; exit 1 }
+        $synth.SelectVoice($koVoice[0].VoiceInfo.Name)
+    }
     $entries = @()
     $cursor = $Offset + [double]$Profile.narration.start_seconds
     $index = 0
@@ -370,15 +425,18 @@ function New-TtsAudio {
         if ($null -ne $line.at) { $start = [double]$line.at }
         elseif ($index -eq 1) { $start = $Offset + [double]$Profile.narration.start_seconds }
         else { $start = $cursor + [double]$Profile.narration.gap_seconds }
-        $wav = Join-Path $Work ('nar_{0:D2}.wav' -f $index)
-        $synth.SetOutputToWaveFile($wav)
-        $synth.Speak([string]$line.text)
-        $synth.SetOutputToNull()
+        if ($null -ne $cloned) { $wav = $cloned[$index - 1] }
+        else {
+            $wav = Join-Path $Work ('nar_{0:D2}.wav' -f $index)
+            $synth.SetOutputToWaveFile($wav)
+            $synth.Speak([string]$line.text)
+            $synth.SetOutputToNull()
+        }
         $duration = [double](Get-Probe $Exe $wav).duration / $script:TicksPerSecond
         $entries += [pscustomobject]@{ file = $wav; start = $start; duration = $duration; text = [string]$line.text }
         $cursor = $start + $duration
     }
-    $synth.Dispose()
+    if ($null -eq $cloned) { $synth.Dispose() }
     $srt = Join-Path $Work 'nar.srt'
     $out = @()
     for ($i = 0; $i -lt $entries.Count; $i++) {
@@ -601,7 +659,7 @@ function Invoke-Build {
     }
 
     $narration = $null
-    if ($plan.narration.mode -eq 'tts') { $narration = New-TtsAudio $plan $profile $work $exe $introSeconds }
+    if ($plan.narration.mode -in 'tts', 'clone') { $narration = New-TtsAudio $plan $profile $work $exe $introSeconds }
     $ownSrt = $null
     if ($plan.narration.mode -eq 'own' -and $profile.subtitles.enabled) {
         # 자막 원본: AI 가 고친 자막(captions.srt — 녹음 기준 시각)이 있으면 그것, 없으면 받아쓰기 (결과 폴더에 남겨 재사용)
@@ -1043,6 +1101,7 @@ function Invoke-Doctor {
     $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
     if (@($synth.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -eq 'ko-KR' }).Count) { $speech = '있음' }
     $synth.Dispose()
+    $voiceClone = if (Get-VoiceClone) { '있음' } else { '없음 (setup -Voice)' }
     $extra = @()
     foreach ($name in @('ffmpeg', 'whisper-cli', 'deface', 'yt-dlp')) {
         $path = Get-ToolPath $name
@@ -1051,7 +1110,7 @@ function Invoke-Doctor {
     $gpu = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object Name)
     if (-not $gpu.Count) { $gpu = @('없음') }
     $rows | Format-Table -AutoSize
-    [pscustomobject]@{ 템플릿 = (@($templateFiles | ForEach-Object { $_.Directory.Name }) -join ', '); 받아쓰기모델 = $models; 한국어음성 = $speech; GPU = ($gpu -join ', ') } | Format-List
+    [pscustomobject]@{ 템플릿 = (@($templateFiles | ForEach-Object { $_.Directory.Name }) -join ', '); 받아쓰기모델 = $models; 한국어음성 = $speech; 내목소리복제 = $voiceClone; GPU = ($gpu -join ', ') } | Format-List
     $fontRows | Format-Table -AutoSize
     $extra | Format-Table -AutoSize
     if (-not $film) { Write-Host 'FilmCraft 가 없어요 — vc.cmd setup 으로 설치하세요'; exit 1 }

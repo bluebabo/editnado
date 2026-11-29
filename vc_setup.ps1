@@ -581,11 +581,51 @@ public static class EditnadoFontNative {
     }
 }
 
+function Install-Voice {
+    # 내 목소리 복제 (Qwen3-TTS 0.6B, Apache-2.0): uv 로 파이썬·패키지·모델을 이 폴더 안에만 둔다 (시스템 파이썬을 건드리지 않음)
+    param([string]$Root)
+    $dir = Join-Path $Root 'voiceclone'
+    $null = New-Item -ItemType Directory -Force -Path $dir
+    $uv = Join-Path $dir 'uv.exe'
+    if (-not (Test-Path -LiteralPath $uv)) {
+        $uri = 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip'
+        $zip = Join-Path $dir 'uv.zip'
+        $sha = $zip + '.sha256'
+        try {
+            Get-DownloadedFile $uri $zip
+            Get-DownloadedFile ($uri + '.sha256') $sha
+            $expected = ([IO.File]::ReadAllText($sha, [Text.Encoding]::UTF8).Trim() -split '\s+')[0]
+            if ($expected -notmatch '^[A-Fa-f0-9]{64}$' -or (Get-FileSha256 $zip) -ne $expected.ToLowerInvariant()) { throw 'uv SHA256 검증에 실패했습니다.' }
+            Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+        }
+        finally { Remove-Item -LiteralPath $zip, $sha -Force -ErrorAction SilentlyContinue }
+    }
+    $vars = @{ UV_PYTHON_INSTALL_DIR = 'python'; UV_CACHE_DIR = 'cache'; HF_HOME = 'hf'; VIRTUAL_ENV = '.venv' }
+    foreach ($k in $vars.Keys) { Set-Item "Env:$k" (Join-Path $dir $vars[$k]) }
+    $py = Join-Path $dir '.venv\Scripts\python.exe'
+    # uv·pip 는 진행 표시를 stderr 로 내보낸다 — Stop 이면 PowerShell 5.1 이 오류로 본다
+    $ErrorActionPreference = 'Continue'
+    try {
+        if (-not (Test-Path -LiteralPath $py)) {
+            & $uv venv $env:VIRTUAL_ENV --python 3.12 --managed-python
+            if ($LASTEXITCODE) { throw '파이썬 3.12 준비에 실패했습니다.' }
+        }
+        & $uv pip install 'qwen-tts==0.1.1' soundfile huggingface_hub
+        if ($LASTEXITCODE) { throw 'qwen-tts 설치에 실패했습니다.' }
+        & $py -c "from huggingface_hub import snapshot_download as s; s('$($script:VoiceModelRepo)', revision='$($script:VoiceModelRev)')"
+        if ($LASTEXITCODE) { throw '목소리 모델 받기에 실패했습니다.' }
+        & $uv cache clean
+    }
+    finally { foreach ($k in $vars.Keys) { Remove-Item "Env:$k" -ErrorAction SilentlyContinue } }
+    if (-not (Get-VoiceClone)) { throw '설치 뒤에도 목소리 복제 도구를 찾지 못했습니다.' }
+}
+
 function Invoke-SetupCommand {
     param([string[]]$Arguments)
     $yes = $false
     $fonts = $false
     $photo = $false
+    $voice = $false
     # 한국어는 작은 모델(small)이 「해 뜨는→헤드는」처럼 자주 틀려(실측) 기본을 large-v3-turbo 로. 아주 낮은 사양만 -Quality normal
     $quality = 'high'
     $only = $null
@@ -594,6 +634,7 @@ function Invoke-SetupCommand {
             '^-Yes$' { $yes = $true; continue }
             '^-Fonts$' { $fonts = $true; continue }
             '^-Photo$' { $photo = $true; continue }
+            '^-Voice$' { $voice = $true; continue }
             '^-Quality$' {
                 if (($i + 1) -ge $Arguments.Count) { throw '-Quality 뒤에 normal 또는 high를 지정해 주세요.' }
                 $quality = $Arguments[++$i].ToLowerInvariant()
@@ -612,11 +653,12 @@ function Invoke-SetupCommand {
     $root = Get-InstallRoot
     if (-not $root) { throw '설치 경로를 확인할 수 없습니다.' }
     $craftNames = @('filmcraft','effectcraft','lightcraft','photocraft')
-    $allNames = @($craftNames + @('ffmpeg','whisper-cli','whisper-model','fonts'))
-    # 자동 편집에 꼭 필요한 것만 기본으로 (사진 보정 앱 255MB 는 -Photo, 글꼴은 -Fonts)
+    $allNames = @($craftNames + @('ffmpeg','whisper-cli','whisper-model','fonts','voice'))
+    # 자동 편집에 꼭 필요한 것만 기본으로 (사진 보정 앱 255MB 는 -Photo, 글꼴은 -Fonts, 내 목소리 복제 약 3.5GB 는 -Voice)
     $names = @('filmcraft','effectcraft','ffmpeg','whisper-cli','whisper-model')
     if ($photo) { $names += @('lightcraft','photocraft') }
     if ($fonts) { $names += 'fonts' }
+    if ($voice) { $names += 'voice' }
     if ($only) {
         $unknown = @($only | Where-Object { $_ -notin $allNames })
         if ($unknown.Count -gt 0) { throw "알 수 없는 항목입니다: $($unknown -join ', ')" }
@@ -639,6 +681,7 @@ function Invoke-SetupCommand {
             $installedNames = @(Get-InstalledFontNames)
             if (@('NanumGothic','Pretendard','D2Coding' | Where-Object { $_ -notin $installedNames }).Count -eq 0) { $path = 'installed' }
         }
+        elseif ($name -eq 'voice') { $path = Get-VoiceClone }
         $records += [pscustomobject]@{ Name=$name; Existing=($null -ne $path); Size='미확인'; Source=''; Destination='' }
     }
 
@@ -674,6 +717,11 @@ function Invoke-SetupCommand {
                     $metadata[$record.Name] = Get-FontMetadata
                     $record.Source = 'Google Fonts · Pretendard · D2Coding'
                     $record.Destination = Join-Path $root 'fonts'
+                }
+                'voice' {
+                    # 받는 양은 미확인 — 설치 뒤 폴더 크기만 실측(약 3.5GB)
+                    $record.Source = 'GitHub astral-sh/uv · PyPI qwen-tts · Hugging Face Qwen3-TTS 0.6B (설치 뒤 약 3.5GB)'
+                    $record.Destination = Join-Path $root 'voiceclone'
                 }
             }
         }
@@ -778,6 +826,10 @@ function Invoke-SetupCommand {
                 'fonts' {
                     Write-Host '글꼴 받는 중…'
                     Install-Fonts $root
+                }
+                'voice' {
+                    Write-Host '내 목소리 복제 도구 받는 중 (설치 뒤 약 3.5GB, 몇 분)…'
+                    Install-Voice $root
                 }
             }
             $installed += $record.Name

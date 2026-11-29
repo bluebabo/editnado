@@ -10,14 +10,14 @@
 | SoundCraft | 소리 정보·침묵 자르기 | 0.20.1 |
 | EffectCraft | 모션 그래픽 (아직 레시피 없음) | 0.24.1 |
 
-- 찾는 순서: 환경변수 `VC_CRAFT_DIR` → `VC_TOOLS_DIR\craft` → `<작업공간>\2.Common\tools\craft` → `%LOCALAPPDATA%\editnado\tools\craft` → PATH (`vc_paths.ps1`). 점검 `vc.cmd doctor`
-- 설치 `vc.cmd setup -Yes`: GitHub 릴리스의 `*windows-x64-portable.zip` + `SHA256SUMS.txt` 대조 + 실행 파일 서명(`CN=Learning Machines Inc`) 확인. 이미 있으면 받지 않는다 (업데이트는 ArtCraft 쪽 방식 — 예: 작업공간의 `craft_bg_update.ps1`)
+- 찾는 순서: 환경변수 `VC_CRAFT_DIR` → `VC_TOOLS_DIR\craft` → `profiles\local\tools_dir.txt` 의 폴더`\craft` → `%LOCALAPPDATA%\editnado\tools\craft` → PATH (`vc_paths.ps1`). 점검 `vc.cmd doctor`
+- 설치 `vc.cmd setup -Yes`: GitHub 릴리스의 `*windows-x64-portable.zip` + `SHA256SUMS.txt` 대조 + 실행 파일 서명(`CN=Learning Machines Inc`) 확인. 이미 있으면 받지 않는다 (업데이트는 ArtCraft 쪽 방식)
 - 생성 AI 기능(유료 크레딧)은 쓰지 않는다
 
 ## 2. 열린 도구·자료를 쓰는 기준
 
 1. ArtCraft 에 있으면 ArtCraft 먼저. 없거나 열린 것이 확실히 나을 때만
-2. 공식 출처에서만 받고, 설치 없이 도는 판으로 `<작업공간>\2.Common\tools\<이름>\` 에 둔다
+2. 공식 출처에서만 받고, 설치 없이 도는 판으로 도구 자리(`%LOCALAPPDATA%\editnado\tools\<이름>\` 기본)에 둔다
 3. 계정·API 키·크레딧·종량 요금이 드는 것은 무료라도 쓰지 않는다
 4. 도구·자료마다 라이선스·약관을 아래 표에 한 줄 남긴다
 5. 사진·영상·위치 같은 개인 자료를 인터넷 서비스로 보낼 때는 그때마다 허락을 받는다. 개인 자료 처리는 PC 안에서, 인터넷은 공개 정보에만
@@ -39,6 +39,7 @@
 | 색감 LUT | slaycamera/luts | CC BY 4.0 | 별 23개로 작아 보류 — LightCraft 조절로 |
 | 쇼츠 규격 | YouTube 고객센터 `support.google.com/youtube/answer/10059070` | 2024-10-15 부터 최대 3분 · 화면 글자 영역 픽셀 안내 없음 · 권장 음량 공식 수치 없음 (업계 통상 -14 LUFS) | 프로필 반영 |
 | 영상 처리 보충 · 받아쓰기 전 소리 변환 | ffmpeg 9.0.2 essentials (`gyan.dev/ffmpeg/builds`) | GPL/LGPL | **설치** `<tools>\ffmpeg\bin\` (SHA256 일치). `h264_amf` 실제 동작: 1080p 3초 분량 0.7초 (x264 1.3초) |
+| 내 목소리 복제 내레이션 (`narration.mode: clone`) | Qwen3-TTS-12Hz-0.6B-Base (`huggingface.co/Qwen`, 판 `5d83992…` 고정) + qwen-tts 0.1.1 (PyPI) · 설치 도우미 uv (`github.com/astral-sh/uv`) | Apache-2.0 (모델·qwen-tts, 한국어 공식 지원 — 원문 대조) · uv MIT/Apache-2.0 | **설치** `vc.cmd setup -Voice` → `<tools>\voiceclone\` (파이썬 3.12·패키지·모델을 그 폴더 안에만, 설치 뒤 3.5GB). CPU bfloat16 에서 말 1초에 약 4초 (Ryzen AI 7 PRO 360, float32 의 약 2배 빠름). 모델이 마지막 음절 뒤에서 바로 멈춰 끝소리가 잘림 → `voice_clone.py` 가 「감사합니다.」를 덧붙여 만들고 그 앞 쉼에서 자름. 받아쓰기로 4줄 원문 일치 확인 |
 | 본인 영상 레퍼런스 받기 | yt-dlp 2026.10.26 (`github.com/yt-dlp/yt-dlp`) | Unlicense | **설치** `<tools>\yt-dlp\yt-dlp.exe` (SHA256 일치) |
 
 ## 3-1. 에이전트별 스킬 자리와 무료 사용 (2026-11-13 조사, 표시한 것만 원문 대조)

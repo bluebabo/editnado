@@ -1,11 +1,11 @@
 ---
 name: editnado
-description: Editnado = edit + tornado (and "nado" is Korean for "me too"). AI-driven automatic video editing on Windows with free ArtCraft apps (FilmCraft, EffectCraft, LightCraft) plus ffmpeg and whisper.cpp. Give a folder of photos and videos, an optional voice memo of how the day felt, and a style; the skill installs what is missing, drafts the edit by itself (scene order, Korean captions from the user's own voice, title intro, background music that ducks under speech, color look) and lets the user revise by chat. Free templates included and more can be installed. Use when the user wants to edit a video, make YouTube Shorts, Reels or a travel/daily vlog, add subtitles, narration or background music, or asks to find a video editing skill. 한국어 — 영상 편집, 쇼츠·릴스·브이로그 만들기, 여행 사진 영상, 자막·내레이션·배경음악 넣기, 영상 템플릿.
+description: Editnado = edit + tornado ("nado" is Korean for "me too"). Automatic video editing on Windows with free local tools (ArtCraft FilmCraft/EffectCraft, ffmpeg, whisper.cpp). From a folder of photos and videos plus an optional voice memo it drafts the whole edit (scene order, Korean captions from the user's voice, title intro, music that ducks under speech, color look), revises by chat, can ask one guided question at a time, can read text in the user's own cloned voice, and drafts a blog post from the same photos. Use it whenever the user wants to make, edit, upload or post anything from their photos or videos, even when the request is vague and names no tool or folder — e.g. 영상 만들거야, 쇼츠 만들래, 릴스·틱톡, 유튜브 올릴거야, 브이로그 찍었어, 여행 갔다 온 사진 포스팅할거야, 블로그에 사진 올릴래, 사진으로 영상, 영상 편집해 줘, 자막·내레이션·배경음악 넣기, 영상 템플릿 — or asks to find a video editing skill.
 license: MIT
-compatibility: Windows 10/11 with PowerShell 5.1. On first use `vc.cmd setup` installs FilmCraft/EffectCraft (ArtCraft, MIT/Apache-2.0), ffmpeg and whisper.cpp without admin rights after asking the user. Internet is needed only for setup and template downloads.
+compatibility: Windows 10/11 with PowerShell 5.1. On first use `vc.cmd setup` installs FilmCraft/EffectCraft (ArtCraft, MIT/Apache-2.0), ffmpeg and whisper.cpp without admin rights after asking the user; `vc.cmd setup -Voice` optionally adds own-voice cloning (Qwen3-TTS 0.6B, Apache-2.0, about 3.5 GB, CPU). Internet is needed only for setup and template downloads.
 metadata:
   author: editnado
-  version: "2.3.1"
+  version: "2.4.0"
 ---
 
 # Editnado — 사진·영상·소감으로 자동 편집
@@ -19,12 +19,13 @@ metadata:
 ## 0. AI 가 지킬 것
 
 1. **품질이 먼저, 토큰은 그다음.** 판단에 필요한 것은 본다 — `auto` 결과 JSON 한 줄, 장면 모음(`sheet_1.png`), 확인 그림. 계산·반복은 PC 에 맡기고, 실행기 소스·명령 목록·폴더 전체 나열은 읽지 않는다 (목록은 `media.json`). 원본 사진·영상은 장면 모음으로 모자랄 때만 연다
-2. **설치는 묻고 한다.** 처음이면 `vc.cmd setup` → 나온 표(무엇을·몇 MB)를 사용자에게 보여 주고 허락을 받은 뒤 `vc.cmd setup -Yes`. 관리자 권한은 쓰지 않는다
+2. **설치는 묻고 한다.** 처음이면 `vc.cmd setup` → 나온 표(무엇을·몇 MB)를 사용자에게 보여 주고 허락을 받은 뒤 `vc.cmd setup -Yes`. 관리자 권한은 쓰지 않는다. 도구는 setup 이 `%LOCALAPPDATA%\editnado\tools` 에 둔다 — 그 밖의 폴더(작업·공용·도구 폴더)를 짐작해 만들지 않는다
 3. **원본은 읽기만.** 결과는 `<폴더>\완성\` (또는 `-Out` 으로 정한 폴더)에만 쓴다
 4. **지어내지 않는다.** 제목·자막·블로그 문구는 소감·사진·찍은 시각에 있는 것만. 장소의 가격·운영 시간 같은 정보는 사용자가 준 것만
 5. **확인 그림을 보고 나서** 「완성」이라고 말한다. 자막이 잘리거나 화면이 비면 계획서를 고쳐 다시 굽는다
 6. **쉬운 말.** 사용자에게는 쉬운 한국어 한두 줄로 말하고, 명령·경로·영어는 필요할 때만 보인다
 7. 계정·API 키·유료 크레딧이 드는 기능은 쓰지 않는다. 사진 위치 같은 개인 자료를 인터넷 서비스로 보낼 때는 그때마다 허락을 받는다
+8. **목소리 복제는 사용자 본인 목소리(또는 주인이 허락한 목소리)로만.** 남의 목소리 녹음을 기준으로 만들지 않는다
 
 ## 1. 흐름
 
@@ -48,6 +49,9 @@ metadata:
 
 - `auto` 가 하는 일: 찍은 시각 순서 · 영상은 가운데 구간 · 이름에 「소감·memo·녹음·voice」가 든 소리 파일을 내 목소리 내레이션으로 받아써 자막(어미·조사 뒤에서 2줄로 끊음) · 말한 문장마다 장면을 맞춤(기본 = 찍은 시각이 가까운 장면끼리 한 문장, 문장 사이 쉼에서 장면 바꿈) · 영상 현장음은 살리고 말할 때 줄임 · 이름에 「bgm·music·음악」이 든 파일(또는 `-Bgm`)을 배경음악으로(말할 때 자동으로 작아짐) · 템플릿의 인트로·색감·자막 모양
 - 묻는 것은 한 번에 하나. 폴더만 알면 나머지는 템플릿 기본값으로 정한다
+- **막연하게 불렸으면** (「영상 만들거야」「유튜브 올릴거야」「여행 사진 포스팅할거야」처럼 폴더·도구 이름 없이): 사진·영상이 든 폴더 하나만 묻고 ①부터 시작한다. 만들 것은 말에서 고른다 — 쇼츠·릴스·틱톡 = 세로 템플릿, 유튜브 = 가로 템플릿, 「포스팅·블로그」 = 6절 블로그 초안 (영상도 원하는지는 한 번 묻는다). 말에 없는 것은 2절 기본값
+- **직원 스킬과 함께** (claude-ai-team 이 있고 그 `ai.cmd status` 에 쓸 수 있는 팀원이 있으면): `references/team.md` 대로 — 장면 판독은 차장, 받아쓰기 오탈자 후보는 인턴, 제목·블로그는 사원이 PC 가 굽는 동안 동시에 하고, 이 AI 는 판단만. 사진·받아쓴 글을 보내기 전에 영상 하나에 한 번 묻는다
+- **물어 가며 만들기** (부를 때만 — 「물어보면서」「하나씩 물어봐」「인터뷰」「grill me」): ② 전에 `references/interview.md` 대로 폴더를 먼저 보고, 보고도 모르는 것만 하나씩 묻는다. 질문마다 「지금은 ○○을 정할 차례예요 — 영상에서 하는 일 한 줄 — 본 것 — 어떻게 할까요?」로 가이드하고, 미리보기 뒤에도 같은 꼴로 볼 곳(자막·음악·끝맺음)을 짚는다
 
 ## 2. 템플릿 고르기
 
@@ -90,6 +94,7 @@ metadata:
 |---|---|
 | 내 목소리 내레이션 | 폴더의 음성 메모를 `auto` 가 알아서 받아써 자막. 고유명사가 틀리면 `<폴더>\완성\<녹음이름>.srt` 를 고쳐 계획서 `captions.srt` 로 |
 | 기계 음성 내레이션 | 글로 받은 소감 → 계획서 `"narration": {"mode":"tts","lines":[{"text":"…"}]}` (Windows 한국어 음성) |
+| 내 목소리 복제 내레이션 | 글로 받은 소감을 사용자 목소리로 → `"narration": {"mode":"clone","ref":"<내 목소리 녹음 10~30초>","ref_text":"<그 녹음의 글>","lines":[{"text":"…"}]}`. 도구가 없으면(`doctor` 의 「내목소리복제」) `vc.cmd setup -Voice` 를 묻고 깐다 (약 3.5GB). `ref_text` 가 없으면 받아써서 warnings 에 보여 주므로 틀린 곳을 고쳐 넣는다. CPU 에서 말 1초에 약 4초, 같은 줄은 다시 만들지 않는다. 0-8 규칙 |
 | 제목·자막 문구 | 소감을 짧게 다듬는다. 한 줄 = 템플릿 `subtitles.max_chars` 안 |
 | 블로그 글 | 아래 6 |
 
@@ -108,6 +113,8 @@ metadata:
 ## 7. 참고 문서 (필요할 때만 연다)
 
 - `references/edit-plan.md` — 계획서 형식 · `references/preset-guide.md` — 모든 키
+- `references/interview.md` — 물어 가며 만들기 (질문 나무)
+- `references/team.md` — 직원 스킬(claude-ai-team)과 함께 쓰기 (나눠 맡기는 표·순서·지시문 견본)
 - `references/filmcraft-commands.md` — 확인된 FilmCraft 명령과 함정 (실행기를 고칠 때만)
 - `references/cli-recipes.md` — 사진·썸네일·열린 도구 명령 · `references/toolchain.md` — 도구 출처·라이선스·MCP
 - `references/onboarding.md` — 새 PC · `references/style-extractor.md` — 레퍼런스 영상에서 스타일 따기
@@ -116,6 +123,7 @@ metadata:
 ### 개정 이력
 - 2026-11-12: 최초 작성 → 같은 날 대화형 계획서 + 실행기 `vc.ps1`
 - 2026-11-13: 2.0 — 자동 초안 `auto`, 설치 `setup`, 템플릿 6종(인트로·색감), 받아쓰기 `transcribe`, 자막 고르게 나누기, 현장음 덕킹, 말투 고르기, 공개 표준(agentskills.io) 앞머리
+- 2026-11-30: 2.4 — 물어 가며 만들기 (부를 때만, `references/interview.md` — 폴더를 먼저 보고 모르는 것만 하나씩, 질문마다 지금 할 일과 영상에서 하는 일을 가이드, 미리보기 뒤 확인 질문) · 직원 스킬(claude-ai-team)과 함께 쓰기 `references/team.md` · 내 목소리 복제 내레이션 `narration.mode: clone` + `setup -Voice` (Qwen3-TTS 0.6B, 끝소리 잘림 보정, 인터넷 없이 굽기)
 - 2026-11-14: 2.3.1 — 도구 설치·백업 자리가 일반 PC 에서 상대 폴더 「C」로 잡히던 문제 고침 (vc_paths Get-InstallRoot), ArtCraft 라이선스 표기 MIT/Apache-2.0
 - 2026-11-13: 2.3 — 이름 Editnado (옛 video-craft): 폴더·저장소·릴리스 zip 이름, 소개 문구 「Edit? 나도!」
 - 2026-11-13: 2.2 — 스킬 새 판 받기 `vc.cmd update`(깃·릴리스 zip·직접 받은 zip), 릴리스 절차(`release.ps1`, 관리자용)
